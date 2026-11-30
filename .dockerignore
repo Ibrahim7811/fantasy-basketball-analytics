@@ -13,3 +13,7 @@ models
 experiments
 Tests
 .DS_Store
+artifacts
+Data
+Models
+Misc.

@@ -49,6 +49,11 @@ jobs:
           TEST_POSTGRES_URL: postgresql://fantasy_app:ci_test_password@127.0.0.1:5432/fantasy_test
         run: python -m pytest -q --tb=short -rs
 
+      - name: Verify documented examples and saved evaluation metrics
+        run: |
+          python -m scripts.verify_examples
+          python -m scripts.verify_metrics
+
       - name: Build Docker image
         run: docker build -t fantasy-basketball-api:ci .
 

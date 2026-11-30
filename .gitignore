@@ -10,3 +10,9 @@ Misc/*.png
 data/fantasy_basketball.db*
 .env
 artifacts/
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
