@@ -107,10 +107,10 @@ The script checks the three reference predictions, seven-day coverage, eligibili
 
 Use **Python 3.14** and Docker Desktop/Engine with Docker Compose. The release and dependencies are pinned to the versions in `requirements.txt`; serialized models should be used with that environment.
 
-The implementation currently lives on `feature/nba-data`:
+The finished implementation is available on the default branch, `main`:
 
 ```bash
-git clone --branch feature/nba-data https://github.com/Ibrahim7811/fantasy-basketball-analytics.git
+git clone https://github.com/Ibrahim7811/fantasy-basketball-analytics.git
 cd fantasy-basketball-analytics
 python3 -m venv .venv
 source .venv/bin/activate
