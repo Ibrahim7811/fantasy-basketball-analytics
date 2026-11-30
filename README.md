@@ -1,110 +1,251 @@
-# Fantasy Basketball Analytics — Head-to-Head Matchup Simulator
+# Fantasy Basketball Analytics
 
-#### Video Demo: [https://youtu.be/defn-YKVqFQ]
+Predict NBA fantasy points, optimize daily and weekly lineups, and compare head-to-head matchups through a deployed FastAPI service.
 
-#### Description:
+[Interactive API demo](https://fantasy-basketball-analytics.onrender.com/docs) · [Health](https://fantasy-basketball-analytics.onrender.com/health) · [Model release](https://github.com/Ibrahim7811/fantasy-basketball-analytics/releases/tag/models-v1) · [CI](https://github.com/Ibrahim7811/fantasy-basketball-analytics/actions)
 
-### Project Overview
+The application combines NBA game-log ingestion, chronological feature engineering, scikit-learn and PyTorch models, eligibility-aware lineup optimization, and PostgreSQL-backed inference. Docker builds install a checksum-pinned release containing all three evaluated models. The public API runs on Render with its database on Neon.
 
-The main purpose of this project is to find the highest projected fantasy point totals for different fantasy basketball team lineups. The project also simulates a head-to-head matchup between two fantasy teams over a specific date range by comparing their projected points. This project is especially useful for people who want to know how their drafted fantasy basketball team might perform against another team. It also provides the user with the ability to analyze a matchup against an opponent over a given date range, usually during a week of the regular NBA season. The projections and game schedules used by the program are provided by the user through CSV files.
+**This is a historical-data demonstration.** Use the supplied 2025–26 examples to reproduce the demonstrated predictions. Player availability, injuries, fantasy-provider rosters, and current-season statistics are not updated automatically. A free hosting instance can take time to wake after inactivity.
 
-### Features
+## Features
 
-The project incorporates features that determine whether certain players on a fantasy team are eligible for a given roster slot and whether a player is scheduled to play a game on a particular day within the date range. These two features are used by the greedy lineup algorithm and the optimal lineup algorithm, which both generate fantasy basketball lineups based on the players' projected fantasy points. The greedy algorithm selects players based on their projections and eligibility, while the optimal algorithm also considers how each assignment affects the remaining available lineup slots.
+- Ingest NBA teams, regular-season schedules, and player game logs into SQLite.
+- Calculate fantasy points, shifted rolling averages, minutes features, and rest days.
+- Compare Linear Regression, Random Forest, and a PyTorch neural network against a five-game rolling baseline.
+- Use date-separated training, validation, and test sets; select the model on validation results.
+- Load trusted saved models and project players using history strictly before a specified cutoff.
+- Optimize eligible lineups for a day or week, preserving the original roster inputs.
+- Compare two teams' optimized weekly totals and report a projected winner and point difference.
+- Support SQLite and PostgreSQL reads, atomic migration into an empty PostgreSQL destination, and verified model packaging/installation.
+- Validate API requests with Pydantic and run automated tests, PostgreSQL integration tests, and Docker build checks in GitHub Actions.
+- Retain the original CSV-based command-line matchup simulator.
 
-These lineup algorithms, combined with the provided date range, make weekly lineup optimization possible by generating an optimized lineup for every day of the matchup. Another feature that users can take advantage of is the ability to customize the starting lineup slots according to their own fantasy basketball league. The program also loads player information, eligible positions, projected points, schedules, and NBA teams from user-provided CSV files. The CSV data is validated to prevent malformed files or unsupported inputs from being used. A command-line interface makes the program easier to use by allowing users to provide their files, date ranges, and lineup configurations, while displaying clear error messages when an input is invalid.
+Yahoo integration and LLM-generated explanations are **future work**, not completed public features. The repository contains tested experimental explanation-context/client code, but the deployed API has no explanation endpoint and requires no LLM key.
 
-All of these features come together in the head-to-head matchup analysis. This feature runs the weekly lineup optimizer separately for both fantasy teams, calculates their projected weekly totals, finds the point differential, and determines the projected winner. The results are then organized into a readable report containing the daily projections, weekly totals, and projected winner.
+## Model results
 
-### How It Works
+The evaluated dataset contains **4,118 player-game records for 32 players across 2024–25 and 2025–26**, with **4,054 usable feature rows** after preprocessing. Thirty teams and 2,460 schedule games are stored separately.
 
-The first lineup algorithm was implemented using a greedy approach, which sorts players by their projected fantasy points and assigns the highest projected eligible players to the available lineup slots. Although this algorithm checks whether a player is eligible for a slot, it does not fully consider how assigning that player might affect the remaining slots and players. This means that it does not always produce the highest possible projected lineup total.
+| Split | Dates | Rows |
+|---|---|---:|
+| Training | 2024-10-24 through 2025-11-23 | 2,639 |
+| Validation | 2025-11-24 through 2026-01-30 | 730 |
+| Reserved test | 2026-01-31 through 2026-04-12 | 685 |
 
-This is where the optimal lineup algorithm comes into play. Unlike the greedy approach, the optimal algorithm uses recursive backtracking to explore different eligible player assignments. It first takes the list of players and filters out those who do not have a game on the selected date. It then considers positional eligibility, sorts the available players by their projected points, and begins building different lineup combinations. The algorithm makes sure that no player is used more than once in the same daily lineup and also allows slots to remain empty when they cannot be filled.
+The selected release uses `FP_AVG_5`, `FP_AVG_10`, and `REST_DAYS`. Five-feature alternatives that also included rolling minutes were evaluated on validation data; the three-feature Linear Regression model had the best validation MAE.
 
-The backtracking algorithm also implements a branch-and-bound technique to avoid unnecessary searches. During the search, the program looks at how many lineup slots remain and estimates the highest additional projected points that could be gained from the best remaining players. Those projected points are added to the current lineup's score to calculate an optimistic upper bound. If this upper bound is not greater than the best lineup score already found, the algorithm abandons that branch because it cannot improve the result. This reduces the number of recursive calls needed while still allowing the algorithm to find the highest-scoring eligible lineup.
+| Model | Validation MAE | Final test MAE | Test improvement over rolling baseline |
+|---|---:|---:|---:|
+| **Linear Regression — selected on validation** | **8.8247** | **9.0210** | **3.04%** |
+| PyTorch | 8.8802 | 9.0371 | 2.87% |
+| Rolling average, 5 games | 9.2929 | 9.3038 | 0.00% |
+| Random Forest | 9.0761 | 9.6675 | -3.91% |
 
-After a daily lineup has been optimized, the weekly optimizer repeats the process for every date in the selected range and adds the daily projected totals together. The matchup analyzer performs this weekly calculation for both teams, compares their projections, and passes the results to the reporting function, which formats the information into a table.
+MAE measures average absolute error in fantasy points; it is not percentage accuracy or a guaranteed error bound. The small Linear Regression/PyTorch difference does not establish statistical superiority. Test metrics describe historical one-game-ahead predictions, **not separately measured weekly matchup accuracy**.
 
-### Project File Structure
-
-The project is separated into several Python files, with each file handling a specific part of the program:
-
-- **`project.py`** is the main program. It reads the command-line arguments, validates the selected dates and lineup slots, loads both fantasy teams, and displays the final matchup report.
-- **`player_class.py`** contains the `Player` class, which stores a player's name, team, eligible positions, projected points, and scheduled games. It also contains methods that determine whether a player has a game on a selected date and is eligible for a particular lineup slot.
-- **`data_loader.py`** reads the user-provided CSV files, creates the `Player` objects, and checks that the player information is formatted correctly.
-- **`lineup.py`** contains the greedy and optimal lineup algorithms, along with the function that calculates the total projected points of a lineup.
-- **`weekly.py`** takes a start date and end date, generates the dates within that range, and optimizes a lineup for each day to calculate the weekly projection.
-- **`matchup.py`** analyzes the two fantasy teams by running the weekly optimizer for both, finding the point differential, and determining the projected winner.
-- **`report.py`** uses the `tabulate` library to format the daily and weekly projections into a readable head-to-head matchup report.
-- **`integration.py`** and **`benchmark_lineup.py`** were used during development to connect the earlier components and measure the performance of the lineup optimizer.
-- **`test_project.py`** and the other **`test_*.py`** files contain automated tests for the different functions and modules.
-- **`requirements.txt`** lists the external Python packages needed for the project.
-
-### Installation and Requirements
-
-The project was developed and tested using Python 3.14.7. Before running the application, the user should have Python installed and open a terminal in the project folder. The external libraries used by the program are `tabulate`, which formats the matchup report, and `pytest`, which runs the automated tests.
-
-The required libraries can be installed with the following command:
+Recalculate the committed metrics directly from the committed predictions using only Python's standard library:
 
 ```bash
+python3 -m scripts.verify_metrics
+```
+
+This verifies the saved evaluation arithmetic; it does not retrain the models. See [the model card](docs/MODEL_CARD.md) for training settings, scoring, and limitations.
+
+## Try the public API
+
+No local database, account, API key, or LLM subscription is needed to call the demonstration endpoints.
+
+```bash
+curl --fail https://fantasy-basketball-analytics.onrender.com/health
+```
+
+Predict Nikola Jokic's historical February 3, 2026 game:
+
+```bash
+curl --fail https://fantasy-basketball-analytics.onrender.com/predict \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/predict.json
+```
+
+The reference Linear Regression projection is approximately **57.5782 FP**. Corresponding Random Forest and PyTorch projections are **54.1965** and **57.4699**. Floating-point differences across platforms are compared with tolerances.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | Process liveness; does not prove database/model readiness |
+| GET | `/docs` | Interactive OpenAPI documentation |
+| GET | `/openapi.json` | Machine-readable API schema |
+| POST | `/predict` | One player's next-game projection |
+| POST | `/lineups/daily` | Eligible optimized daily lineup |
+| POST | `/lineups/weekly` | Daily lineups and combined weekly projection |
+| POST | `/matchups` | Two optimized teams, totals, projected winner, and difference |
+
+Request examples are included for [prediction](examples/predict.json), [daily lineup](examples/daily_lineup.json), [weekly lineup](examples/weekly_lineup.json), and [matchup](examples/matchup.json). Their supplied rosters and schedules are demonstration inputs, not a live injury/availability feed.
+
+```bash
+curl --fail https://fantasy-basketball-analytics.onrender.com/lineups/daily \
+  -H 'Content-Type: application/json' --data-binary @examples/daily_lineup.json
+curl --fail https://fantasy-basketball-analytics.onrender.com/lineups/weekly \
+  -H 'Content-Type: application/json' --data-binary @examples/weekly_lineup.json
+curl --fail https://fantasy-basketball-analytics.onrender.com/matchups \
+  -H 'Content-Type: application/json' --data-binary @examples/matchup.json
+```
+
+Models are selected with `linear_regression`, `random_forest`, or `pytorch`. `as_of_date` excludes **all games on or after that calendar date**. Weekly/matchup requests default to the start date and retain that cutoff across every forecast day. Scheduled rest-day adjustments assume participation in supplied intervening games.
+
+Errors include `404` for missing stored players, `422` for invalid requests or insufficient prior history, and `503` for unavailable configured resources. A valid player ID alone does not guarantee that the selected season is stored.
+
+Run the repeatable public deployment check, including all four inference endpoints for all three models:
+
+```bash
+python3 -m scripts.verify_deployment --output artifacts/deployment_verification.json
+```
+
+The script checks the three reference predictions, seven-day coverage, eligibility, player identity, duplicate assignments, daily/weekly sums, and matchup differences/winners. It issues 12 inference requests plus health/schema checks. Run it once when validating a deployment rather than using it as a polling service.
+
+## Local setup from a fresh checkout
+
+Use **Python 3.14** and Docker Desktop/Engine with Docker Compose. The release and dependencies are pinned to the versions in `requirements.txt`; serialized models should be used with that environment.
+
+The implementation currently lives on `feature/nba-data`:
+
+```bash
+git clone --branch feature/nba-data https://github.com/Ibrahim7811/fantasy-basketball-analytics.git
+cd fantasy-basketball-analytics
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+Linux CPU-only installation can install Torch first from its CPU wheel index, as the Dockerfile and CI do:
+
+```bash
+python3 -m pip install 'torch==2.15.0' --index-url https://download.pytorch.org/whl/cpu
 python3 -m pip install -r requirements.txt
 ```
 
-The `requirements.txt` file contains the following packages:
+Set `POSTGRES_PASSWORD` in `.env` to your chosen **local** password. Keep `.env` untracked. PostgreSQL's initial password is applied when its volume is first initialized; changing the variable later does not change an existing database role's password.
 
-```text
-tabulate==0.10.0
-pytest==9.1.1
+The Compose API uses local PostgreSQL, not your Neon account. Its model files come from the checksum-verified Docker image; no pre-existing local `models/` directory is needed.
+
+### 1. Verify without fetching NBA data
+
+```bash
+python3 -m scripts.verify_examples
+python3 -m scripts.verify_metrics
+python3 -m pytest -q --tb=short
 ```
 
-### Usage and CSV Format
+PostgreSQL integration tests intentionally skip unless configured. Start local PostgreSQL and include those tests with:
 
-To use the program, the user needs to provide two CSV files, one containing the players on Team A and another containing the players on Team B. Each file must contain the following columns: `name`, `positions`, `projected_points`, `schedule`, and `team`.
-
-An example of the CSV format is shown below:
-
-```csv
-name,positions,projected_points,schedule,team
-Nikola Jokic,C,58.5,2026-11-09;2026-11-11,DEN
-Cade Cunningham,PG;SG,48.25,2026-11-09;2026-11-12,DET
+```bash
+docker compose up -d --wait postgres
+RUN_POSTGRES_TESTS=1 python3 -m pytest -q --tb=short -rs
 ```
 
-Each row represents one player. If a player is eligible for multiple positions or has multiple scheduled games, those values are separated using semicolons. The projected points represent the player's expected fantasy points for a game, and the schedule contains the dates on which the player is expected to play. These values are supplied by the user.
+The shared test fixture creates a unique test schema and removes it afterward. CI instead supplies `TEST_POSTGRES_URL` for its temporary database service. Unit tests do not require live NBA access, Neon credentials, or an LLM provider.
 
-Once both CSV files are prepared, the program can be run from the terminal using the following command:
+### 2. Fetch historical demonstration data
+
+```bash
+python3 -m scripts.bootstrap_data
+```
+
+This uses the existing ingestion functions and [the documented 32-player cohort](examples/players_32.json) to populate `data/demo.db` for both historical seasons. It performs network requests to the NBA stats service and can take several minutes. It commits schedules and player batches separately, reports failures, and supports rerunning through the existing upsert operations. A failed run exits nonzero; review its output before seeding PostgreSQL.
+
+The hosted demonstration was verified against its original 4,118-row snapshot. A new NBA fetch can reflect upstream revisions, changed service availability, or corrections; exact row counts and reconstructed predictions are not guaranteed to remain identical. The frozen model release and committed test predictions remain the reference artifacts. No NBA requests occur during an API prediction.
+
+### 3. Seed an empty local PostgreSQL database and start the API
+
+```bash
+docker compose up -d --wait postgres
+python3 -m scripts.seed_local_database
+docker compose up -d --build --wait api
+```
+
+The helper reads the local password from `.env`, opens SQLite read-only, and invokes the tested atomic migration. It refuses nonempty destination tables; it does not overwrite existing PostgreSQL data or target Neon.
+
+If using an existing SQLite snapshot, pass its actual path:
+
+```bash
+python3 -m scripts.seed_local_database --sqlite-path data/fantasy_basketball.db
+```
+
+Open [local API docs](http://127.0.0.1:8001/docs). For the frozen reference data, run:
+
+```bash
+python3 -m scripts.verify_deployment --base-url http://127.0.0.1:8001
+```
+
+The reference prediction check can detect upstream data differences after a new fetch. The CLI's default public target uses the verified hosted snapshot.
+
+Stop local services without deleting database volumes:
+
+```bash
+docker compose stop
+```
+
+Existing services using ports `8001` or `5433` must be stopped or remapped before starting a separate review checkout.
+
+## Original CSV command-line mode
+
+The original CS50P application accepts manually supplied projections and schedules. It does not use the trained models or require a populated database.
 
 ```bash
 python3 project.py \
-  --team-a players.csv \
-  --team-b opponent.csv \
-  --start 2026-11-09 \
-  --end 2026-11-15
-```
-
-The `--team-a` and `--team-b` arguments specify the paths to the two CSV files, while `--start` and `--end` specify the beginning and ending dates of the matchup. The program will then analyze every day within the provided date range, including both the start and end dates.
-
-Users can also customize the available lineup slots using the optional `--slots` argument. For example:
-
-```bash
-python3 project.py \
-  --team-a players.csv \
-  --team-b opponent.csv \
+  --team-a Data/Samples/players.csv \
+  --team-b Data/Samples/opponent.csv \
   --start 2026-11-09 \
   --end 2026-11-15 \
   --slots PG,SG,C1
 ```
 
-If the `--slots` argument is not provided, the program uses the default configuration of `PG`, `SG`, `G`, `SF`, `PF`, `F`, `C1`, `C2`, `UTIL1`, and `UTIL2`. After the matchup is analyzed, the final report displays the projected points for both teams on each date, their weekly totals, the projected winner, and the point differential. Users can also run `python3 project.py --help` to see the available command-line arguments.
+CSV columns are `name,positions,projected_points,schedule,team`. Separate multiple positions or ISO schedule dates with semicolons. Omit `--slots` for `PG,SG,G,SF,PF,F,C1,C2,UTIL1,UTIL2`. The provided CSV values are manual examples, not validated historical player outcomes.
 
-### Testing
+[Original CSV-mode video demo](https://youtu.be/defn-YKVqFQ).
 
-The project includes automated tests using `pytest` to verify that its different functions work as expected. The tests cover player schedules and positional eligibility, CSV data loading and validation, greedy and optimal lineup selection, weekly lineup calculations, head-to-head matchup results, report formatting, and command-line input handling. They also check cases such as players without scheduled games, invalid projections, missing CSV columns, duplicate lineup slots, and incorrectly ordered dates.
+## Architecture and project structure
 
-The entire test suite can be run from the project folder with:
-
-```bash
-python3 -m pytest -v
+```mermaid
+flowchart TD
+    NBA["NBA stats service"] --> Ingest["Ingestion and SQLite"]
+    Ingest --> Features["Chronological feature engineering"]
+    Features --> Training["Train and validate three models"]
+    Training --> Release["Checksum-pinned model release"]
+    Ingest --> Migration["Atomic PostgreSQL migration"]
+    Migration --> Database["Hosted PostgreSQL on Neon"]
+    Release --> Image["Docker image"]
+    Image --> API["FastAPI on Render"]
+    Database --> API
+    API --> Results["Player projections, lineups, matchups"]
 ```
 
-Individual test files can also be run separately, such as `python3 -m pytest test_project.py -v`. These tests were used throughout the development of the project to make sure that new features continued to work with the existing parts of the program.
+| Location | Responsibility |
+|---|---|
+| `fantasy_basketball/nba_data.py`, `ingestion.py` | NBA API retrieval and validated storage |
+| `database.py`, `postgres_database.py`, `migration.py`, `database_setup.py` | Persistence and empty-target database setup |
+| `data_processing.py`, `training_data.py` | Scoring, shifted features, chronological datasets/splits |
+| `models.py`, `torch_model.py`, `training.py` | Model training, scaling, early stopping, and prediction |
+| `model_persistence.py`, `artifacts.py` | Trusted model bundles, checksums, packaging, installation |
+| `inference.py` | Date-cutoff predictions and projected daily/weekly optimization |
+| `lineup.py`, `weekly.py`, `matchup.py`, `report.py` | Eligibility, optimization, comparison, formatting |
+| `api.py`, `schemas.py` | FastAPI routes and Pydantic request/response validation |
+| `explanations.py` | Experimental explanation support; not a public API feature |
+| `project.py`, `Data/Samples/` | Original manual-projection CSV workflow |
+| `Tests/`, `.github/workflows/ci.yml` | Automated tests, PostgreSQL CI service, Docker checks |
+| `experiments/` | Frozen final test predictions and metrics |
+| `scripts/`, `examples/`, `docs/` | Setup helpers, verification, API inputs, documentation |
+
+See [architecture and deployment details](docs/ARCHITECTURE.md).
+
+## Limitations and future improvements
+
+- The 32-player cohort is a selected sample, not a league-wide or unseen-player evaluation.
+- Current predictions use historical statistics and rest days; they omit live injuries, starting lineups, opponent strength, and role changes.
+- Request schedules and positional eligibility are supplied by the caller. Yahoo imports, roster transactions, and automatic lineup submission are not implemented.
+- The model release uses the scoring weights saved in model metadata. Changing the scoring system requires compatible retraining and evaluation; there is no per-request scoring-weight override.
+- Weekly forecasts freeze completed history at the requested cutoff, while scheduled games affect rest-day assumptions. Individual-game MAE is not a measured weekly-win accuracy.
+- Branch-and-bound lineup search is intended for ordinary fantasy rosters; unusually large rosters or long date ranges can be slow. The public demo is a single-worker, small-host service, not a throughput benchmark.
+- Render/Neon free-tier sleeping and quota behavior can affect availability. `/health` is a liveness check; inference checks establish database/model readiness.
+- LLM explanations and Yahoo integration remain future improvements. Experimental explanation unit tests do not establish live LLM quality, provider availability, or deployed functionality.
